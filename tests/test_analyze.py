@@ -46,3 +46,44 @@ def test_permutation_test_detects_and_ignores():
     rng = np.random.default_rng(2)
     assert an.permutation_test(np.zeros(10), np.full(10, 5.0) + rng.normal(0, 0.1, 10), rng, 2000) < 0.01
     assert an.permutation_test(rng.normal(0, 1, 10), rng.normal(0, 1, 10), rng, 2000) > 0.01
+
+
+# ------------------------------------------------ analyse appariée par graine
+def test_paired_bootstrap_preserves_pairing():
+    # b = a + 5 graine par graine, avec une énorme variation entre graines :
+    # l'IC apparié doit être exactement [5 ; 5], l'IC indépendant beaucoup plus large.
+    rng = np.random.default_rng(0)
+    a = np.array([-100.0, -50, 0, 50, 100, -80, -20, 20, 80, 10])
+    b = a + 5
+    lo, hi = an.paired_bootstrap_diff(a, b, rng, n_boot=500)
+    assert lo == 5.0 and hi == 5.0
+
+
+def test_sign_flip_exact_values():
+    # 10 différences toutes positives : seules 2 combinaisons de signes sur 1024 sont aussi extrêmes.
+    d = np.arange(1.0, 11.0)
+    assert an.sign_flip_test(np.zeros(10), d) == 2 / 1024
+    # Différences symétriques : moyenne nulle, toutes les combinaisons sont au moins aussi extrêmes.
+    assert an.sign_flip_test(np.zeros(4), np.array([1.0, -1.0, 2.0, -2.0])) == 1.0
+
+
+def test_paired_factorial_ci_removes_seed_variation():
+    # Un fort effet graine commun à toutes les cellules + un effet Dueling de +5 :
+    # l'IC apparié de Dueling est très étroit, l'IC indépendant ne l'est pas.
+    seed = np.linspace(-50, 50, 10)
+    cells = {(d, du, p): seed + 5 * du for d in (0, 1) for du in (0, 1) for p in (0, 1)}
+    paired = an.factorial_effects_paired(cells, np.random.default_rng(0), n_boot=500)
+    indep = {e["term"]: e for e in an.factorial_effects(cells, np.random.default_rng(0), n_boot=500)}
+    lo, hi = paired["Dueling"]
+    assert abs(lo - 5) < 1e-9 and abs(hi - 5) < 1e-9
+    assert indep["Dueling"]["ci_high"] - indep["Dueling"]["ci_low"] > 5
+
+
+def test_seed_effect_diagnostic():
+    rng = np.random.default_rng(3)
+    seed = np.linspace(-50, 50, 10)
+    shared = {c: seed + rng.normal(0, 1, 10) for c in range(8)}
+    indep = {c: rng.normal(0, 10, 10) for c in range(8)}
+    assert an.seed_effect_diagnostic(shared)["F_seed"] > 100
+    assert an.seed_effect_diagnostic(shared)["mean_corr"] > 0.9
+    assert an.seed_effect_diagnostic(indep)["F_seed"] < 5

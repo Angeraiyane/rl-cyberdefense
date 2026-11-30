@@ -62,3 +62,30 @@
 | 0,02 | 5,44 | [−3,04 ; 15,06] | 0,2723 | 0,5446 |
 | 0,10 | 1,38 | [−3,42 ; 6,38] | 0,6035 | 0,6035 |
 | 0,25 | −7,72 | [−13,11 ; −3,02] | 0,0037 | 0,0111 |
+
+## Analyse de sensibilité appariée par graine
+
+Effet graine : corrélation moyenne entre configurations 0,03 (min −0,57, max 0,65) ; F(graine) = 0,84 (ddl 9, 63).
+
+| Terme | Effet | IC 95 % apparié |
+| --- | --- | --- |
+| Double | 3,73 | [−0,14 ; 8,22] |
+| Dueling | 15,25 | [11,90 ; 18,96] |
+| PER | −18,38 | [−21,78 ; −15,03] |
+| Double × Dueling | −1,89 | [−6,69 ; 1,97] |
+| Double × PER | 1,56 | [−3,25 ; 6,46] |
+| Dueling × PER | 11,69 | [8,74 ; 14,82] |
+| Double × Dueling × PER | 0,78 | [−3,03 ; 4,33] |
+
+| Comparaison | Différence | IC 95 % apparié | p (inversion de signe) | p (Holm) |
+| --- | --- | --- | --- | --- |
+| Double seul − DQN de base | 4,83 | [0,80 ; 8,75] | 0,0605 | 0,1230 |
+| Dueling seul − DQN de base | 6,23 | [1,49 ; 10,92] | 0,0410 | 0,1230 |
+| PER seul − DQN de base | −30,85 | [−39,15 ; −21,39] | 0,0039 | 0,0156 |
+| Double + Dueling + PER − DQN de base | 1,38 | [−3,60 ; 6,16] | 0,5781 | 0,5781 |
+
+| FPR | Écart complet − base | IC 95 % apparié | p (inversion de signe) | p (Holm) |
+| --- | --- | --- | --- | --- |
+| 0,02 | 5,44 | [−3,98 ; 14,98] | 0,3105 | 0,6211 |
+| 0,10 | 1,38 | [−3,62 ; 6,04] | 0,5781 | 0,6211 |
+| 0,25 | −7,72 | [−13,10 ; −2,94] | 0,0176 | 0,0527 |

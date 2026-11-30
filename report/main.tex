@@ -8,6 +8,7 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false} % « Table », « Figure » en gras droit (pas de petites capitales grasses)
 \usepackage{lmodern}
 \usepackage[a4paper,margin=2.5cm]{geometry}
 \usepackage{amsmath,amssymb}
@@ -39,10 +40,10 @@
 % Encadré pour les parties qui attendent les résultats de la campagne.
 \newcommand{\afaire}[1]{\par\noindent\fcolorbox{orange}{orange!8}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small\textbf{À compléter :} #1}}\par}
 
-% Inclut une figure si elle existe, sinon un cadre « figure à venir ».
+% Inclut une figure si elle existe (dans figures/ ou ../results/figures/), sinon un cadre « figure à venir ».
 \newcommand{\figureouattente}[2]{%
-  \IfFileExists{#1}{\includegraphics[width=#2]{#1}}%
-  {\IfFileExists{../results/figures/#1}{\includegraphics[width=#2]{#1}}%
+  \IfFileExists{figures/#1}{\includegraphics[width=#2]{figures/#1}}%
+  {\IfFileExists{../results/figures/#1}{\includegraphics[width=#2]{../results/figures/#1}}%
    {\fbox{\parbox[c][4cm][c]{#2}{\centering\small Figure à venir : \texttt{\detokenize{#1}}}}}}}
 
 \begin{document}
@@ -50,6 +51,7 @@
 % =====================================================================
 % Page de garde
 % =====================================================================
+\pagenumbering{Alph} % évite un conflit de numéros de page avec les pages en chiffres romains
 \begin{titlepage}
 \centering
 \begin{minipage}[c]{0.45\textwidth}\centering
@@ -95,8 +97,8 @@
 \begin{minipage}[t]{0.48\textwidth}
 \raggedright
 \textbf{Réalisé par :}\\[0.3cm]
-Ange Raïyane \textsc{Essoazina}\\
-Babacar \textsc{Faye}
+Ange Raïyane ESSOAZINA\\
+Babacar FAYE
 \end{minipage}\hfill
 \begin{minipage}[t]{0.42\textwidth}
 \raggedright
@@ -119,7 +121,7 @@ Pr. AIT OMAR
 Nous étudions, par un plan factoriel complet $2^3$ (8 configurations $\times$ 10 graines), l'effet de Double DQN, de l'architecture Dueling et du rejeu priorisé (PER) sur un agent DQN qui défend un réseau simulé de 10 hôtes à partir d'alertes bruitées.
 Dueling est la seule amélioration au bénéfice net : effet principal de $+15{,}3$ sur le retour final (IC à 95\,\% : $[11{,}4\,;\,19{,}0]$).
 PER dégrade fortement l'apprentissage (effet $-18{,}4$ ; PER seul contre DQN de base : $-30{,}9$, $p_{\text{Holm}} = 0{,}0004$), sauf lorsqu'il est associé à Dueling ; l'effet de Double DQN n'est pas concluant ($+3{,}7$, IC $[-0{,}2\,;\,7{,}7]$).
-Aucun agent n'atteint l'heuristique « restaurer si alerte » ($-7{,}1$ contre $-14{,}0$ pour le meilleur agent), et lorsque le taux de fausses alertes passe à 0,25, la combinaison des trois améliorations devient moins bonne que DQN de base ($-7{,}7$, $p_{\text{Holm}} = 0{,}011$).
+Aucun agent n'atteint l'heuristique « restaurer si alerte » ($-7{,}1$ contre $-14{,}0$ pour le meilleur agent), et lorsque le taux de fausses alertes passe à 0,25, la combinaison des trois améliorations tend à devenir moins bonne que DQN de base ($-7{,}7$ ; significatif dans l'analyse prévue, à la limite dans l'analyse appariée par graine).
 Les améliorations de DQN ne s'additionnent donc pas : leur intérêt dépend de la tâche, de la forme de la récompense et du bruit d'observation.
 
 \vspace{0.5cm}
@@ -251,7 +253,7 @@ Avant la campagne, chaque composant a été vérifié séparément par des tests
 
 Le protocole a été annoncé dans la note de cadrage (semaine 1) et gelé avant la campagne. Aucun paramètre n'a été modifié après avoir vu les résultats.
 
-\section{Plan factoriel $2^3$}
+\section{Plan factoriel \texorpdfstring{$2^3$}{2³}}
 Les trois améliorations sont croisées : 8 configurations, de DQN de base à Double + Dueling + PER. Chaque configuration est entraînée sur 10 graines (0 à 9), au-dessus du minimum de 5 demandé. La graine fixe l'initialisation du réseau, l'exploration et l'environnement d'entraînement. Le tableau~\ref{tab:hyper} donne les hyperparamètres, identiques pour toutes les configurations.
 
 \begin{table}[ht]
@@ -290,7 +292,12 @@ L'unité statistique est la graine : chaque entraînement fournit un seul nombre
 \end{enumerate}
 Le tirage aléatoire de l'analyse est lui aussi fixé : l'analyse se relance à l'identique.
 
-\section{Variation : taux de fausses alertes}
+\paragraph{Analyse de sensibilité appariée.} Lors de la relecture du code, le second membre du binôme a fait remarquer que les mêmes graines 0 à 9 servent à toutes les configurations : le plan est donc apparié par graine, alors que l'analyse prévue traite les échantillons comme indépendants. Nous avons conservé l'analyse annoncée comme analyse principale, pour ne pas changer de méthode après avoir vu les résultats, et ajouté une analyse de sensibilité appariée : bootstrap apparié (le même tirage de graines est appliqué à toutes les configurations), test exact par inversion de signe des différences par graine ($2^{10}$ combinaisons), correction de Holm. Nous mesurons aussi si la graine crée réellement une ressemblance entre configurations : corrélation des retours finaux entre configurations à travers les graines, et test $F$ de l'effet graine dans une analyse de variance à deux facteurs (configuration $\times$ graine) sans répétition. Cette analyse a été ajoutée après la campagne ; nous le signalons par transparence.
+
+\section{Analyse de sensibilité appariée}
+L'appariement par graine n'apporte de précision que si la graine crée une ressemblance entre configurations, par exemple si une graine « facile » l'était pour toutes. Ce n'est pas le cas ici : la corrélation des retours finaux entre configurations, à travers les graines, vaut en moyenne $0{,}03$ (de $-0{,}57$ à $0{,}65$), et l'effet graine n'est pas significatif ($F = 0{,}84$ pour 9 et 63 degrés de liberté). Dès les premiers pas, des agents différents prennent des actions différentes et leurs trajectoires divergent, même avec la même graine. Les deux analyses sont donc valides et aboutissent aux mêmes conclusions, à une exception près signalée en section~\ref{sec:variation} : les effets factoriels gardent le même signe et les mêmes intervalles à quelques dixièmes près (tableau~\ref{tab:effects}), et les comparaisons de PER, Double et Dueling seuls ne changent pas de conclusion (tableau~\ref{tab:comp}).
+
+\section{Variation : taux de fausses alertes}\label{sec:variation}
 Le FPR passe de 0,10 à 0,02 et à 0,25, le TPR restant fixé à 0,80. À ces deux niveaux, nous entraînons DQN de base et Double + Dueling + PER sur 10 graines, et réévaluons les politiques de référence. Au total, la campagne compte $80 + 40 = 120$ entraînements, tous exécutés sur la même machine (processeur 12 cœurs, 6 entraînements en parallèle, environ 9 minutes chacun).
 
 % =====================================================================
@@ -333,38 +340,38 @@ Le tableau~\ref{tab:effects} et la figure~\ref{fig:effects} décomposent les ré
 
 \begin{table}[ht]
 \centering
-\caption{Effets principaux et interactions du plan $2^3$ sur le retour final (IC à 95\,\% par bootstrap). Un effet positif est une amélioration. En gras, les termes dont l'intervalle exclut zéro.}\label{tab:effects}
+\caption{Effets principaux et interactions du plan $2^3$ sur le retour final, avec l'IC à 95\,\% de l'analyse prévue (bootstrap indépendant) et celui de l'analyse appariée par graine. Un effet positif est une amélioration. En gras, les termes dont l'intervalle exclut zéro dans les deux analyses.}\label{tab:effects}
 \small
-\begin{tabular}{@{}lcc@{}}
+\begin{tabular}{@{}lccc@{}}
 \toprule
-Terme & Effet & IC à 95\,\% \\
+Terme & Effet & IC à 95\,\% (prévu) & IC à 95\,\% (apparié) \\
 \midrule
-Double & $+3{,}73$ & $[-0{,}16\,;\,7{,}71]$ \\
-\textbf{Dueling} & $\mathbf{+15{,}25}$ & $[11{,}39\,;\,19{,}01]$ \\
-\textbf{PER} & $\mathbf{-18{,}38}$ & $[-22{,}13\,;\,-14{,}55]$ \\
-Double $\times$ Dueling & $-1{,}89$ & $[-5{,}83\,;\,1{,}99]$ \\
-Double $\times$ PER & $+1{,}56$ & $[-2{,}19\,;\,5{,}45]$ \\
-\textbf{Dueling $\times$ PER} & $\mathbf{+11{,}69}$ & $[7{,}83\,;\,15{,}46]$ \\
-Double $\times$ Dueling $\times$ PER & $+0{,}78$ & $[-3{,}04\,;\,4{,}52]$ \\
+Double & $+3{,}73$ & $[-0{,}16\,;\,7{,}71]$ & $[-0{,}14\,;\,8{,}22]$ \\
+\textbf{Dueling} & $\mathbf{+15{,}25}$ & $[11{,}39\,;\,19{,}01]$ & $[11{,}90\,;\,18{,}96]$ \\
+\textbf{PER} & $\mathbf{-18{,}38}$ & $[-22{,}13\,;\,-14{,}55]$ & $[-21{,}78\,;\,-15{,}03]$ \\
+Double $\times$ Dueling & $-1{,}89$ & $[-5{,}83\,;\,1{,}99]$ & $[-6{,}69\,;\,1{,}97]$ \\
+Double $\times$ PER & $+1{,}56$ & $[-2{,}19\,;\,5{,}45]$ & $[-3{,}25\,;\,6{,}46]$ \\
+\textbf{Dueling $\times$ PER} & $\mathbf{+11{,}69}$ & $[7{,}83\,;\,15{,}46]$ & $[8{,}74\,;\,14{,}82]$ \\
+Double $\times$ Dueling $\times$ PER & $+0{,}78$ & $[-3{,}04\,;\,4{,}52]$ & $[-3{,}03\,;\,4{,}33]$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \section{Comparaisons prévues}
-Le tableau~\ref{tab:comp} donne les quatre comparaisons annoncées dans le protocole. Après correction de Holm, seule la dégradation due à PER seul est significative ($-30{,}9$, $p_{\text{Holm}} = 0{,}0004$). Dueling seul ($+6{,}2$, $p = 0{,}024$) serait significatif au seuil de 5\,\% sans correction, mais ne l'est plus une fois les comparaisons multiples prises en compte ($p_{\text{Holm}} = 0{,}072$). La combinaison complète ne se distingue pas de DQN de base ($+1{,}4$, $p = 0{,}61$) : les gains de Dueling et la perte due à PER s'annulent.
+Le tableau~\ref{tab:comp} donne les quatre comparaisons annoncées dans le protocole. Après correction de Holm, seule la dégradation due à PER seul est significative, dans les deux analyses ($-30{,}9$ ; $p_{\text{Holm}} = 0{,}0004$ prévu, $0{,}016$ apparié). Dueling seul ($+6{,}2$, $p = 0{,}024$) serait significatif au seuil de 5\,\% sans correction, mais ne l'est plus une fois les comparaisons multiples prises en compte ($p_{\text{Holm}} = 0{,}072$ prévu, $0{,}123$ apparié). La combinaison complète ne se distingue pas de DQN de base ($+1{,}4$, $p = 0{,}61$) : les gains de Dueling et la perte due à PER s'annulent.
 
 \begin{table}[ht]
 \centering
-\caption{Comparaisons prévues contre DQN de base (FPR 0,10) : différence des retours finaux, IC à 95\,\% par bootstrap, test de permutation bilatéral (20\,000 permutations) et correction de Holm sur les 4 comparaisons.}\label{tab:comp}
+\caption{Comparaisons prévues contre DQN de base (FPR 0,10) : différence des retours finaux et IC à 95\,\% par bootstrap ; $p_{\text{Holm}}$ de l'analyse prévue (permutation, 20\,000 tirages) et de l'analyse appariée (inversion de signe exacte), corrigés par Holm sur les 4 comparaisons.}\label{tab:comp}
 \small
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-Comparaison & Différence & IC à 95\,\% & $p$ & $p_{\text{Holm}}$ \\
+Comparaison & Différence & IC à 95\,\% & $p_{\text{Holm}}$ prévu & $p_{\text{Holm}}$ apparié \\
 \midrule
-Double seul $-$ DQN & $+4{,}83$ & $[0{,}39\,;\,9{,}44]$ & 0,063 & 0,125 \\
-Dueling seul $-$ DQN & $+6{,}23$ & $[1{,}57\,;\,11{,}00]$ & 0,024 & 0,072 \\
-PER seul $-$ DQN & $-30{,}85$ & $[-38{,}96\,;\,-22{,}21]$ & $<0{,}0001$ & \textbf{0,0004} \\
-Double + Dueling + PER $-$ DQN & $+1{,}38$ & $[-3{,}42\,;\,6{,}46]$ & 0,610 & 0,610 \\
+Double seul $-$ DQN & $+4{,}83$ & $[0{,}39\,;\,9{,}44]$ & 0,125 & 0,123 \\
+Dueling seul $-$ DQN & $+6{,}23$ & $[1{,}57\,;\,11{,}00]$ & 0,072 & 0,123 \\
+PER seul $-$ DQN & $-30{,}85$ & $[-38{,}96\,;\,-22{,}21]$ & \textbf{0,0004} & \textbf{0,016} \\
+Double + Dueling + PER $-$ DQN & $+1{,}38$ & $[-3{,}42\,;\,6{,}46]$ & 0,610 & 0,578 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -372,7 +379,7 @@ Double + Dueling + PER $-$ DQN & $+1{,}38$ & $[-3{,}42\,;\,6{,}46]$ & 0,610 & 0,
 On remarque que l'intervalle bootstrap de Double seul exclut de justesse zéro alors que son test de permutation n'est pas significatif : les deux méthodes sont proches de leur seuil, et nous retenons la conclusion la plus prudente, celle du test corrigé.
 
 \section{Variation : taux de fausses alertes}
-La figure~\ref{fig:variation} et le tableau~\ref{tab:var} montrent l'effet du bruit des alertes. Toutes les politiques qui lisent les alertes se dégradent quand le FPR augmente ; la politique aléatoire, qui ne les lit pas, reste exactement à $-43{,}28$, car le tirage des alertes consomme le même nombre de nombres aléatoires quel que soit le FPR et ses trajectoires sont donc identiques. L'heuristique reste la meilleure politique à chaque niveau, et son avance sur les agents se creuse avec le bruit : environ 13 points à FPR 0,10, environ 21 points à FPR 0,25 par rapport à DQN de base. L'écart entre la combinaison complète et DQN de base change de signe : favorable mais non significatif à FPR 0,02 ($+5{,}4$), nul à 0,10, puis significativement défavorable à 0,25 ($-7{,}7$, $p_{\text{Holm}} = 0{,}011$).
+La figure~\ref{fig:variation} et le tableau~\ref{tab:var} montrent l'effet du bruit des alertes. Toutes les politiques qui lisent les alertes se dégradent quand le FPR augmente ; la politique aléatoire, qui ne les lit pas, reste exactement à $-43{,}28$, car le tirage des alertes consomme le même nombre de nombres aléatoires quel que soit le FPR et ses trajectoires sont donc identiques. L'heuristique reste la meilleure politique à chaque niveau, et son avance sur les agents se creuse avec le bruit : environ 13 points à FPR 0,10, environ 21 points à FPR 0,25 par rapport à DQN de base. L'écart entre la combinaison complète et DQN de base change de signe : favorable mais non significatif à FPR 0,02 ($+5{,}4$), nul à 0,10, puis défavorable à 0,25 ($-7{,}7$). Ce dernier écart est significatif dans l'analyse prévue ($p_{\text{Holm}} = 0{,}011$) mais se situe à la limite du seuil dans l'analyse appariée ($p_{\text{Holm}} = 0{,}053$) ; son intervalle de confiance exclut zéro dans les deux cas. Nous le considérons comme probable mais à confirmer.
 
 \begin{table}[ht]
 \centering
@@ -389,7 +396,8 @@ Aléatoire & $-43{,}28$ & $-43{,}28$ & $-43{,}28$ \\
 \midrule
 Écart complet $-$ base & $+5{,}44$ & $+1{,}38$ & $\mathbf{-7{,}72}$ \\
 IC à 95\,\% & $[-3{,}04\,;\,15{,}06]$ & $[-3{,}42\,;\,6{,}38]$ & $[-13{,}11\,;\,-3{,}02]$ \\
-$p_{\text{Holm}}$ & 0,545 & 0,604 & \textbf{0,011} \\
+$p_{\text{Holm}}$ (prévu) & 0,545 & 0,604 & \textbf{0,011} \\
+$p_{\text{Holm}}$ (apparié) & 0,621 & 0,621 & 0,053 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -422,7 +430,7 @@ $p_{\text{Holm}}$ & 0,545 & 0,604 & \textbf{0,011} \\
 \chapter{Discussion}
 % =====================================================================
 
-\paragraph{Ce que les données permettent d'affirmer.} Sur cette tâche, avec ce budget et ces réglages, Dueling est la seule amélioration dont le bénéfice est net, PER est nuisible lorsqu'il n'est pas associé à Dueling, et l'effet de Double DQN est trop faible pour être établi avec 10 graines. Les améliorations ne s'additionnent pas : la combinaison des trois, qui correspond à l'esprit de Rainbow~\cite{hessel2018}, ne fait pas mieux que DQN de base, et fait moins bien quand les alertes sont très bruitées. Ce résultat rejoint le constat d'Henderson et al.~\cite{henderson2018} : une amélioration validée sur un banc d'essai ne se transpose pas automatiquement à une autre tâche.
+\paragraph{Ce que les données permettent d'affirmer.} Sur cette tâche, avec ce budget et ces réglages, Dueling est la seule amélioration dont le bénéfice est net, PER est nuisible lorsqu'il n'est pas associé à Dueling, et l'effet de Double DQN est trop faible pour être établi avec 10 graines. Les améliorations ne s'additionnent pas : la combinaison des trois, qui correspond à l'esprit de Rainbow~\cite{hessel2018}, ne fait pas mieux que DQN de base, et fait probablement moins bien quand les alertes sont très bruitées (résultat significatif dans l'analyse prévue, à la limite dans l'analyse appariée). Ce résultat rejoint le constat d'Henderson et al.~\cite{henderson2018} : une amélioration validée sur un banc d'essai ne se transpose pas automatiquement à une autre tâche.
 
 \paragraph{Pourquoi PER échoue-t-il ?} Notre hypothèse, formulée dès la semaine 1, tient à la forme de la récompense. La perte du réseau produit une seule récompense très négative (jusqu'à $-99$), alors que les récompenses ordinaires valent quelques dixièmes. Ces rares transitions ont des erreurs temporelles énormes ; avec $\alpha = 0{,}6$, PER les rejoue en priorité, et la correction par poids d'importance n'est que partielle tant que $\beta$ est loin de 1. L'apprentissage se concentre donc sur quelques événements extrêmes au détriment des situations courantes. Un essai de contrôle, mené avant la campagne et hors protocole (PER avec $\alpha = 0$, qui revient à un tirage uniforme), apprend normalement : ce n'est pas la mécanique de tirage qui est en cause, mais la priorisation elle-même. Une récompense écrêtée ou une pénalité de fin plus étalée permettrait de tester cette hypothèse.
 
@@ -430,7 +438,7 @@ $p_{\text{Holm}}$ & 0,545 & 0,604 & \textbf{0,011} \\
 
 \paragraph{Pourquoi aucun agent ne bat-il l'heuristique ?} L'heuristique exploite directement la structure de l'observation : une alerte répétée signale presque sûrement une vraie infection, et restaurer coûte peu par rapport au coût d'un hôte compromis. Les agents doivent découvrir cette règle par essai-erreur, en 100\,000 pas, avec une exploration $\varepsilon$ qui reste à 5\,\% ; plusieurs courbes montent encore à la fin du budget. Nos résultats ne montrent donc pas qu'un agent appris ne peut pas battre l'heuristique, mais qu'il ne le fait pas avec ce budget. Ils rappellent surtout l'intérêt de toujours comparer un agent à une règle simple : sans elle, un retour de $-14$ aurait paru excellent face à l'aléatoire.
 
-\paragraph{Pourquoi la combinaison complète souffre-t-elle davantage du bruit ?} À FPR 0,25, environ 2,5 hôtes sains lèvent une fausse alerte à chaque pas. Les transitions « surprenantes » sont alors en grande partie dues au bruit, et PER les rejoue en priorité ; nous pensons que c'est ce qui fait passer la combinaison sous DQN de base. Là encore, il s'agit d'une hypothèse à vérifier, par exemple en comparant Dueling seul et Dueling + PER à ce niveau de bruit.
+\paragraph{Pourquoi la combinaison complète semble-t-elle souffrir davantage du bruit ?} À FPR 0,25, environ 2,5 hôtes sains lèvent une fausse alerte à chaque pas. Les transitions « surprenantes » sont alors en grande partie dues au bruit, et PER les rejoue en priorité ; nous pensons que c'est ce qui fait passer la combinaison sous DQN de base. Là encore, il s'agit d'une hypothèse à vérifier, par exemple en comparant Dueling seul et Dueling + PER à ce niveau de bruit.
 
 % =====================================================================
 \chapter{Limites}
@@ -444,6 +452,7 @@ $p_{\text{Holm}}$ & 0,545 & 0,604 & \textbf{0,011} \\
   \item \textbf{Une observation de mémoire courte.} L'agent ne voit que deux pas d'alertes ; un agent récurrent pourrait mieux exploiter l'historique.
   \item \textbf{Reproductibilité par machine.} Avec les graines fixées, chaque entraînement se reproduit à l'identique sur une même machine. D'une machine ou d'un système à l'autre, de très petites différences de calcul en virgule flottante font diverger les trajectoires après quelques milliers de pas ; c'est pourquoi les 120 entraînements ont été exécutés sur la même machine.
   \item \textbf{Une variation limitée à deux configurations.} Le bruit des alertes n'a été varié que pour DQN de base et la combinaison complète ; on ne sait donc pas laquelle des trois améliorations explique la dégradation de la combinaison à FPR 0,25.
+  \item \textbf{Une analyse de sensibilité ajoutée après coup.} L'analyse appariée n'était pas annoncée dans la note de cadrage ; elle confirme l'essentiel des conclusions mais rend fragile celle sur la combinaison complète à FPR 0,25.
   \item \textbf{Dix graines.} Dix graines permettent de détecter des effets moyens à forts, mais pas des différences faibles compte tenu de la forte variabilité entre graines.
 \end{itemize}
 
@@ -451,7 +460,7 @@ $p_{\text{Holm}}$ & 0,545 & 0,604 & \textbf{0,011} \\
 \chapter{Conclusion}
 % =====================================================================
 
-Nous avons étudié, par un plan factoriel complet et un protocole fixé à l'avance, l'apport de trois améliorations de DQN pour un défenseur de réseau simulé qui ne voit que des alertes bruitées. La réponse à notre question de recherche est nuancée. Seule l'architecture Dueling apporte un gain net (effet principal $+15{,}3$). Le rejeu priorisé dégrade fortement l'apprentissage ($-18{,}4$), probablement à cause de la pénalité de fin très forte de notre environnement, sauf lorsqu'il est associé à Dueling. L'effet de Double DQN n'est pas établi. La combinaison des trois ne fait pas mieux que DQN de base, et fait moins bien lorsque les fausses alertes deviennent fréquentes. Enfin, aucun agent appris n'atteint une heuristique simple qui restaure les hôtes en alerte.
+Nous avons étudié, par un plan factoriel complet et un protocole fixé à l'avance, l'apport de trois améliorations de DQN pour un défenseur de réseau simulé qui ne voit que des alertes bruitées. La réponse à notre question de recherche est nuancée. Seule l'architecture Dueling apporte un gain net (effet principal $+15{,}3$). Le rejeu priorisé dégrade fortement l'apprentissage ($-18{,}4$), probablement à cause de la pénalité de fin très forte de notre environnement, sauf lorsqu'il est associé à Dueling. L'effet de Double DQN n'est pas établi. La combinaison des trois ne fait pas mieux que DQN de base, et tend à faire moins bien lorsque les fausses alertes deviennent fréquentes, un résultat qui reste à confirmer avec davantage de graines. Enfin, aucun agent appris n'atteint une heuristique simple qui restaure les hôtes en alerte.
 
 Plusieurs pistes prolongeraient ce travail : tester l'hypothèse sur PER en modifiant la forme de la récompense ; allonger le budget d'entraînement pour savoir si les agents finissent par dépasser l'heuristique ; ajouter Dueling seul et Dueling + PER à la variation du bruit ; doter l'agent d'une mémoire (réseau récurrent) pour mieux exploiter l'historique des alertes ; et reproduire l'étude dans un environnement plus riche comme CybORG~\cite{standen2021}.
 
@@ -462,7 +471,7 @@ Plusieurs pistes prolongeraient ce travail : tester l'hypothèse sur PER en modi
 
 \paragraph{Reproductibilité.} Le code, les résultats bruts (un fichier CSV par entraînement) et les scripts d'analyse sont dans le dépôt \url{https://github.com/Angeraiyane/rl-cyberdefense}. Les versions des bibliothèques sont fixées dans \texttt{requirements.txt}. Trois commandes relancent tout : \texttt{pytest} (tests), \texttt{python scripts/run\_campaign.py} (campagne, reprenable après interruption) et \texttt{python scripts/analyze.py} (tableaux et figures).
 
-\paragraph{Contributions.} Ange Raïyane \textsc{Essoazina} : conception de l'environnement, politiques de référence, réseaux (dont Dueling), rejeu (dont PER), infrastructure du dépôt, script de campagne, exécution de la campagne, analyse statistique, rédaction. Babacar \textsc{Faye} : agent DQN et Double DQN, boucle d'entraînement et d'évaluation, gestion des graines, première figure, tests associés, relecture des pull requests. Chaque modification a été relue et approuvée par l'autre membre avant d'être fusionnée ; le détail figure dans \texttt{CONTRIBUTIONS.md} et dans l'historique Git.
+\paragraph{Contributions.} Ange Raïyane ESSOAZINA : conception de l'environnement, politiques de référence, réseaux (dont Dueling), rejeu (dont PER), infrastructure du dépôt, script de campagne, exécution de la campagne, analyse statistique, rédaction. Babacar FAYE : agent DQN et Double DQN, boucle d'entraînement et d'évaluation, gestion des graines, première figure, tests associés, relecture des pull requests, dont la proposition de l'analyse appariée par graine. Chaque modification a été relue et approuvée par l'autre membre avant d'être fusionnée ; le détail figure dans \texttt{CONTRIBUTIONS.md} et dans l'historique Git.
 
 \paragraph{Usage de l'IA.} Un assistant d'IA (Claude, Anthropic) a été utilisé tout au long du projet : aide à la planification, écriture et revue de code, explication des concepts, et aide à la rédaction de ce rapport à partir de nos choix, de notre code et de nos résultats. Chaque ligne de code a été relue, testée et comprise par les membres du groupe, qui en assument la responsabilité.
 

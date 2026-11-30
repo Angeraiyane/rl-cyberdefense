@@ -8,6 +8,12 @@ Lit results/raw/*.csv (un fichier par entraînement) et results/raw/baselines.cs
     results/analysis/summary.md              résumé lisible de tout ce qui précède
     results/figures/fig_*.png                figures du rapport
 
+Analyse principale (annoncée dans la note de cadrage) : échantillons traités comme indépendants.
+Analyse de sensibilité (ajoutée après relecture) : les mêmes graines 0 à 9 servent à toutes les
+configurations, on refait donc les comparaisons en APPARIANT par graine (bootstrap apparié, test
+exact par inversion de signe) et on mesure si la graine crée réellement une ressemblance entre
+configurations (corrélation, test F de l'effet graine).
+
 Toutes les statistiques prennent la GRAINE comme unité : chaque entraînement donne un seul
 nombre (retour moyen sur 100 épisodes d'évaluation à la fin), et c'est sur ces 10 nombres
 par configuration qu'on calcule moyennes, intervalles et tests. Le tirage aléatoire du
@@ -144,6 +150,72 @@ def holm(pvals: list[float]) -> list[float]:
         running = max(running, min(1.0, (m - rank) * pvals[i]))
         adj[i] = running
     return adj.tolist()
+
+
+def paired_bootstrap_diff(a, b, rng, n_boot: int = N_BOOT):
+    """IC de la moyenne des différences b − a, en tirant les MÊMES graines pour a et b."""
+    d = np.asarray(b, float) - np.asarray(a, float)
+    idx = rng.integers(0, len(d), size=(n_boot, len(d)))
+    boots = d[idx].mean(axis=1)
+    return float(np.quantile(boots, 0.025)), float(np.quantile(boots, 0.975))
+
+
+def sign_flip_test(a, b, rng=None, n_perm: int = N_PERM) -> float:
+    """Test apparié par inversion de signe des différences par graine (bilatéral).
+
+    Sous l'hypothèse nulle, chaque différence b_i − a_i a autant de chances d'être positive que
+    négative. Exact (les 2^n combinaisons) jusqu'à n = 16, Monte-Carlo au-delà.
+    """
+    d = np.asarray(b, float) - np.asarray(a, float)
+    obs = abs(d.mean())
+    n = len(d)
+    if n <= 16:
+        signs = np.array(list(itertools.product((1.0, -1.0), repeat=n)))
+        stats = np.abs((signs * d).mean(axis=1))
+        return float((stats >= obs - 1e-12).mean())
+    rng = rng or np.random.default_rng(RNG_SEED)
+    signs = rng.choice((1.0, -1.0), size=(n_perm, n))
+    stats = np.abs((signs * d).mean(axis=1))
+    return float((np.sum(stats >= obs - 1e-12) + 1) / (n_perm + 1))
+
+
+def factorial_effects_paired(cells: dict, rng, n_boot: int = N_BOOT) -> dict:
+    """IC des effets factoriels avec un bootstrap APPARIÉ : un seul tirage de graines, appliqué
+    à toutes les cellules (les tableaux de `cells` doivent être rangés par graine)."""
+    keys = list(cells)
+    n = len(cells[keys[0]])
+    idx = rng.integers(0, n, size=(n_boot, n))
+    boot_means = {c: np.asarray(cells[c])[idx].mean(axis=1) for c in keys}
+    out = {}
+    for k in (1, 2, 3):
+        for combo in itertools.combinations(range(3), k):
+            signs = {c: int(np.prod([1 if c[i] else -1 for i in combo])) for c in keys}
+            plus = np.mean([boot_means[c] for c in keys if signs[c] > 0], axis=0)
+            minus = np.mean([boot_means[c] for c in keys if signs[c] < 0], axis=0)
+            name = " × ".join(("Double", "Dueling", "PER")[i] for i in combo)
+            out[name] = (float(np.quantile(plus - minus, 0.025)), float(np.quantile(plus - minus, 0.975)))
+    return out
+
+
+def seed_effect_diagnostic(cells: dict) -> dict:
+    """La graine crée-t-elle une ressemblance entre configurations ?
+
+    Renvoie la corrélation moyenne (min, max) entre configurations à travers les graines, et le
+    F d'une analyse de variance à deux facteurs sans répétition (configuration × graine).
+    Un F proche de 1 et des corrélations proches de 0 signifient que l'appariement n'apporte rien.
+    """
+    M = np.vstack([np.asarray(cells[c], float) for c in cells])   # configurations × graines
+    k, n = M.shape
+    C = np.corrcoef(M)
+    iu = np.triu_indices(k, 1)
+    grand = M.mean()
+    seed_eff = M.mean(axis=0) - grand
+    cfg_eff = M.mean(axis=1) - grand
+    resid = M - grand - seed_eff[None, :] - cfg_eff[:, None]
+    f_seed = (k * (seed_eff ** 2).sum() / (n - 1)) / ((resid ** 2).sum() / ((k - 1) * (n - 1)))
+    return {"mean_corr": float(C[iu].mean()), "min_corr": float(C[iu].min()),
+            "max_corr": float(C[iu].max()), "F_seed": float(f_seed),
+            "df": f"{n - 1}, {(k - 1) * (n - 1)}"}
 
 
 # ----------------------------------------------------------------- noms lisibles
@@ -307,6 +379,8 @@ def fmt_p(p: float) -> str:
 
 def main() -> None:
     rng = np.random.default_rng(RNG_SEED)
+    # Générateur séparé pour l'analyse appariée : l'analyse principale reste identique au chiffre près.
+    rng_paired = np.random.default_rng(RNG_SEED + 1)
     runs = load_runs()
     baselines = load_baselines()
     if not runs:
@@ -316,6 +390,8 @@ def main() -> None:
     groups: dict = {}
     for r in runs:
         groups.setdefault((r["fpr"], r["double"], r["dueling"], r["per"]), []).append(r)
+    for rs in groups.values():          # rangés par graine : indispensable pour l'appariement
+        rs.sort(key=lambda r: r["seed"])
     final_rows = []
     for (fpr, d, du, p), rs in sorted(groups.items()):
         finals = np.array([r["final"] for r in rs])
@@ -333,7 +409,15 @@ def main() -> None:
     cells = {(d, du, p): np.array([r["final"] for r in groups[(MAIN_FPR, d, du, p)]])
              for d, du, p in itertools.product((0, 1), repeat=3) if (MAIN_FPR, d, du, p) in groups}
     effects = factorial_effects(cells, rng) if len(cells) == 8 else []
+    seeds_aligned = len(cells) == 8 and len({tuple(r["seed"] for r in groups[(MAIN_FPR, *c)]) for c in cells}) == 1
+    if effects and seeds_aligned:
+        paired = factorial_effects_paired(cells, rng_paired)
+        for e in effects:
+            e["ci_low_paired"], e["ci_high_paired"] = paired[e["term"]]
     write_csv(OUT / "effects.csv", effects)
+    diag = seed_effect_diagnostic(cells) if seeds_aligned else None
+    if diag:
+        write_csv(OUT / "seed_effect.csv", [diag])
 
     # 3. Comparaisons prévues : chaque amélioration seule et la combinaison complète contre DQN de base.
     planned = [((1, 0, 0), "Double seul"), ((0, 1, 0), "Dueling seul"), ((0, 0, 1), "PER seul"),
@@ -346,11 +430,15 @@ def main() -> None:
             a, b = cells[(0, 0, 0)], cells[cfg]
             boot = (b[rng.integers(0, len(b), (N_BOOT, len(b)))].mean(1)
                     - a[rng.integers(0, len(a), (N_BOOT, len(a)))].mean(1))
+            plo, phi = paired_bootstrap_diff(a, b, rng_paired)
             comps.append({"comparison": f"{name} − DQN de base", "diff": float(b.mean() - a.mean()),
                           "ci_low": float(np.quantile(boot, 0.025)), "ci_high": float(np.quantile(boot, 0.975)),
-                          "p_perm": permutation_test(a, b, rng)})
+                          "p_perm": permutation_test(a, b, rng),
+                          "ci_low_paired": plo, "ci_high_paired": phi, "p_signflip": sign_flip_test(a, b)})
         for c, adj in zip(comps, holm([c["p_perm"] for c in comps])):
             c["p_holm"] = adj
+        for c, adj in zip(comps, holm([c["p_signflip"] for c in comps])):
+            c["p_signflip_holm"] = adj
     write_csv(OUT / "comparisons.csv", comps)
 
     # 4. Variation du taux de fausses alertes.
@@ -378,11 +466,15 @@ def main() -> None:
             b = np.array([r["final"] for r in groups[(fpr, 1, 1, 1)]])
             boot = (b[rng.integers(0, len(b), (N_BOOT, len(b)))].mean(1)
                     - a[rng.integers(0, len(a), (N_BOOT, len(a)))].mean(1))
+            plo, phi = paired_bootstrap_diff(a, b, rng_paired)
             var_diff.append({"fpr": fpr, "diff_full_minus_base": float(b.mean() - a.mean()),
                              "ci_low": float(np.quantile(boot, 0.025)), "ci_high": float(np.quantile(boot, 0.975)),
-                             "p_perm": permutation_test(a, b, rng)})
+                             "p_perm": permutation_test(a, b, rng),
+                             "ci_low_paired": plo, "ci_high_paired": phi, "p_signflip": sign_flip_test(a, b)})
     for v, adj in zip(var_diff, holm([v["p_perm"] for v in var_diff])):
         v["p_holm"] = adj
+    for v, adj in zip(var_diff, holm([v["p_signflip"] for v in var_diff])):
+        v["p_signflip_holm"] = adj
     write_csv(OUT / "variation_diff.csv", var_diff)
 
     make_figures(runs, baselines, cells, final_rows, effects, variation, rng)
@@ -417,6 +509,27 @@ def main() -> None:
                   "| FPR | Écart | IC 95 % | p | p (Holm) |", "| --- | --- | --- | --- | --- |"]
         lines += [f"| {fmt(v['fpr'])} | {fmt(v['diff_full_minus_base'])} | [{fmt(v['ci_low'])} ; {fmt(v['ci_high'])}] "
                   f"| {fmt_p(v['p_perm'])} | {fmt_p(v['p_holm'])} |" for v in var_diff]
+    lines += ["", "## Analyse de sensibilité appariée par graine", ""]
+    if diag:
+        lines += [f"Effet graine : corrélation moyenne entre configurations {fmt(diag['mean_corr'])} "
+                  f"(min {fmt(diag['min_corr'])}, max {fmt(diag['max_corr'])}) ; "
+                  f"F(graine) = {fmt(diag['F_seed'])} (ddl {diag['df']}).", ""]
+    if effects and "ci_low_paired" in effects[0]:
+        lines += ["| Terme | Effet | IC 95 % apparié |", "| --- | --- | --- |"]
+        lines += [f"| {e['term']} | {fmt(e['effect'])} | [{fmt(e['ci_low_paired'])} ; {fmt(e['ci_high_paired'])}] |"
+                  for e in effects]
+        lines.append("")
+    if comps:
+        lines += ["| Comparaison | Différence | IC 95 % apparié | p (inversion de signe) | p (Holm) |",
+                  "| --- | --- | --- | --- | --- |"]
+        lines += [f"| {c['comparison']} | {fmt(c['diff'])} | [{fmt(c['ci_low_paired'])} ; {fmt(c['ci_high_paired'])}] "
+                  f"| {fmt_p(c['p_signflip'])} | {fmt_p(c['p_signflip_holm'])} |" for c in comps]
+        lines.append("")
+    if var_diff:
+        lines += ["| FPR | Écart complet − base | IC 95 % apparié | p (inversion de signe) | p (Holm) |",
+                  "| --- | --- | --- | --- | --- |"]
+        lines += [f"| {fmt(v['fpr'])} | {fmt(v['diff_full_minus_base'])} | [{fmt(v['ci_low_paired'])} ; {fmt(v['ci_high_paired'])}] "
+                  f"| {fmt_p(v['p_signflip'])} | {fmt_p(v['p_signflip_holm'])} |" for v in var_diff]
     (OUT / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print(f"\nTableaux : {OUT}\nFigures  : {FIG}")
