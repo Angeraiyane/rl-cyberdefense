@@ -4,9 +4,13 @@ Campagne principale : FPR = 0,10, les 8 combinaisons (double, dueling, per), gra
 Variation          : FPR = 0,02 et 0,25, DQN de base et Double+Dueling+PER, graines 0 à 9.
 Références         : politique aléatoire et heuristique, 100 épisodes d'évaluation par FPR.
 
-Le script peut être interrompu et relancé : un entraînement dont le CSV est complet
-(dernière ligne au pas total_steps) est sauté. Un CSV n'est écrit à sa place définitive
-qu'une fois l'entraînement terminé, donc un entraînement coupé en route est simplement refait.
+Le script peut être interrompu et relancé : un entraînement dont le CSV est complet ET valide
+(toutes les colonnes, des nombres, un point d'évaluation à chaque intervalle jusqu'à total_steps)
+est sauté ; un CSV absent, incomplet ou malformé est refait. Les CSV d'entraînement et le fichier
+des références ne sont écrits à leur place définitive qu'une fois terminés (fichier temporaire puis
+remplacement atomique), donc une interruption ne laisse jamais un fichier partiel passer pour valide.
+Si au moins un entraînement échoue, les autres vont quand même jusqu'au bout, puis le script
+s'arrête avec un code de sortie non nul.
 
 Exemples (depuis la racine du dépôt, venv activé) :
     python scripts/run_campaign.py --list                 # affiche les entraînements prévus
@@ -24,6 +28,7 @@ import os
 import subprocess
 import sys
 import time
+import math
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 from itertools import product
@@ -55,12 +60,69 @@ def build_jobs(seeds, part: str):
     return jobs
 
 
-def is_complete(path: Path, total_steps: int) -> bool:
-    if not path.exists():
+# Colonnes écrites par cyberdef.train ; celles de REQUIRED_FINITE ne peuvent pas être NaN ou infinies.
+CSV_COLUMNS = ["step", "eval_return_mean", "eval_return_std", "eval_n_compromised",
+               "train_return", "epsilon", "loss"]
+REQUIRED_FINITE = ["step", "eval_return_mean", "eval_return_std", "eval_n_compromised"]
+BASELINE_COLUMNS = ["fpr", "policy", "eval_seed", "return"]
+BASELINE_POLICIES = ["random", "restore_on_alert"]
+
+
+def is_complete(path: Path, total_steps: int, eval_interval: int | None = None) -> bool:
+    """Vrai seulement si le CSV d'un entraînement est complet ET bien formé.
+
+    Toute anomalie (fichier absent, colonne manquante, valeur non numérique, métrique NaN,
+    pas qui ne croissent pas, dernier pas différent de total_steps, point d'évaluation manquant)
+    renvoie False : l'entraînement sera refait au lieu de faire planter la reprise.
+    """
+    try:
+        if not path.exists():
+            return False
+        with path.open(encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            if reader.fieldnames is None or any(c not in reader.fieldnames for c in CSV_COLUMNS):
+                return False
+            rows = list(reader)
+        if not rows:
+            return False
+        steps = []
+        for row in rows:
+            values = {c: float(row[c]) for c in CSV_COLUMNS}        # ValueError si non numérique
+            if any(not math.isfinite(values[c]) for c in REQUIRED_FINITE):
+                return False
+            steps.append(int(values["step"]))
+        if any(b <= a for a, b in zip(steps, steps[1:])) or steps[-1] != total_steps:
+            return False
+        if eval_interval and steps != list(range(eval_interval, total_steps + 1, eval_interval)):
+            return False
+        return True
+    except (OSError, ValueError, TypeError, KeyError, csv.Error):
         return False
-    with path.open(encoding="utf-8", newline="") as f:
-        rows = list(csv.DictReader(f))
-    return bool(rows) and int(float(rows[-1]["step"])) == total_steps
+
+
+def baselines_valid(path: Path, config: dict) -> bool:
+    """Vrai si baselines.csv contient exactement les épisodes attendus, avec des retours finis."""
+    tr = config["training"]
+    start, n = int(tr["eval_env_seed_start"]), int(tr["final_eval_episodes"])
+    expected_seeds = set(range(start, start + n))
+    try:
+        if not path.exists():
+            return False
+        with path.open(encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            if reader.fieldnames != BASELINE_COLUMNS:
+                return False
+            seen: dict = {}
+            for row in reader:
+                key = (float(row["fpr"]), row["policy"])
+                if not math.isfinite(float(row["return"])):
+                    return False
+                seen.setdefault(key, []).append(int(row["eval_seed"]))
+        expected_keys = {(f, p) for f in [MAIN_FPR] + VARIATION_FPRS for p in BASELINE_POLICIES}
+        return (set(seen) == expected_keys
+                and all(sorted(v) == sorted(expected_seeds) for v in seen.values()))
+    except (OSError, ValueError, TypeError, KeyError, csv.Error):
+        return False
 
 
 def run_one(job, config: dict, out_dir: str) -> dict:
@@ -96,9 +158,10 @@ def run_baselines(config: dict, out_dir: Path) -> None:
     start, n = int(tr["eval_env_seed_start"]), int(tr["final_eval_episodes"])
     seeds = list(range(start, start + n))
     path = out_dir / "baselines.csv"
-    with path.open("w", newline="", encoding="utf-8") as f:
+    tmp = out_dir / "baselines.csv.part"
+    with tmp.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["fpr", "policy", "eval_seed", "return"])
+        w.writerow(BASELINE_COLUMNS)
         for fpr in [MAIN_FPR] + VARIATION_FPRS:
             env_cfg = dict(config["env"], fpr=fpr)
             env = CyberDefenseEnv(env_cfg)
@@ -106,6 +169,9 @@ def run_baselines(config: dict, out_dir: Path) -> None:
                               ("restore_on_alert", RestoreOnAlert(env))]:
                 for s, r in zip(seeds, evaluate_policy(pol, env_cfg, seeds)):
                     w.writerow([fpr, name, s, r])
+    if not baselines_valid(tmp, config):
+        raise RuntimeError("Fichier des références incomplet après écriture")
+    os.replace(tmp, path)  # n'apparaît sous son vrai nom qu'une fois complet et vérifié
     print(f"Références écrites : {path}")
 
 
@@ -116,7 +182,7 @@ def git_commit() -> str:
         return "inconnu"
 
 
-def main() -> None:
+def main() -> int:
     ap = argparse.ArgumentParser(description="Campagne d'expériences complète")
     ap.add_argument("--config", default=str(ROOT / "configs" / "base.yaml"))
     ap.add_argument("--seeds", type=int, default=10, help="graines 0 à N-1 (défaut 10)")
@@ -142,34 +208,51 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     total_steps = int(config["training"]["total_steps"])
-    todo = [j for j in jobs if not is_complete(out_dir / csv_name(*j), total_steps)]
+    eval_interval = int(config["training"]["eval_interval"])
+    todo = [j for j in jobs if not is_complete(out_dir / csv_name(*j), total_steps, eval_interval)]
     print(f"{len(jobs)} entraînements prévus, {len(jobs) - len(todo)} déjà faits, "
           f"{len(todo)} à lancer sur {args.jobs} processus.")
     if args.list:
         for j in todo:
             print("  ", csv_name(*j))
-        return
+        return 0
 
-    if not args.smoke and not (out_dir / "baselines.csv").exists():
+    if not args.smoke and not baselines_valid(out_dir / "baselines.csv", config):
         run_baselines(config, out_dir)
 
-    log_path = out_dir / "campaign_log.csv"
+    failures = run_jobs(todo, config, out_dir, args.jobs, out_dir / "campaign_log.csv", git_commit())
+    if failures:
+        print(f"{failures} entraînement(s) en échec sur {len(todo)} : relancer la même commande "
+              f"refera seulement ceux-là.")
+        return 1
+    print(f"Campagne terminée : {len(todo)} entraînement(s) réussi(s).")
+    return 0
+
+
+def run_jobs(todo, config: dict, out_dir: Path, n_jobs: int, log_path: Path, commit: str,
+             worker=run_one, executor_cls=ProcessPoolExecutor) -> int:
+    """Lance les entraînements en parallèle et renvoie le NOMBRE D'ÉCHECS.
+
+    Un échec n'arrête pas les autres entraînements ; il est affiché et compté. `worker` et
+    `executor_cls` sont paramétrables pour les tests.
+    """
     new_log = not log_path.exists()
-    commit = git_commit()
+    failures = 0
     t0 = time.time()
     with log_path.open("a", newline="", encoding="utf-8") as logf, \
-            ProcessPoolExecutor(max_workers=args.jobs) as pool:
+            executor_cls(max_workers=n_jobs) as pool:
         fields = ["finished_at", "git_commit", "file", "fpr", "double", "dueling", "per",
                   "seed", "final_eval_return", "seconds"]
         log = csv.DictWriter(logf, fieldnames=fields)
         if new_log:
             log.writeheader()
-        futures = {pool.submit(run_one, j, config, str(out_dir)): j for j in todo}
+        futures = {pool.submit(worker, j, config, str(out_dir)): j for j in todo}
         for k, fut in enumerate(as_completed(futures), 1):
             job = futures[fut]
             try:
                 row = fut.result()
-            except Exception as e:  # un échec n'arrête pas les autres
+            except Exception as e:  # un échec n'arrête pas les autres, mais il est compté
+                failures += 1
                 print(f"[{k}/{len(todo)}] ÉCHEC {csv_name(*job)} : {e!r}")
                 continue
             row.update(finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -179,7 +262,8 @@ def main() -> None:
             elapsed = (time.time() - t0) / 60
             print(f"[{k}/{len(todo)}] {row['file']} -> {row['final_eval_return']:.2f} "
                   f"({row['seconds']:.0f} s, {elapsed:.0f} min écoulées)")
+    return failures
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
