@@ -14,5 +14,7 @@ Une ligne par personne et par jour de travail : date, ce qui a été fait, numé
 | 2026-12-03 | Ange | Association explicite par graine dans toutes les comparaisons appariées, détection des doublons, note de cadrage dans `docs/`, tests (80 au total) | #2 |
 | 2026-12-03 | Babacar | Relecture de la PR #2 (4ᵉ revue) : exécution des 80 tests ; robustesse de `run_campaign.py` (écriture des références, gestion des échecs, validation des CSV) | #2 |
 | 2026-12-03 | Ange | `run_campaign.py` : références écrites de façon atomique et validées, échecs comptés avec code de sortie non nul, validation stricte des CSV ; 16 tests ajoutés (96 au total) | #2 |
+| 2026-12-03 | Babacar | Relecture de la PR #2 (5ᵉ revue) : vérification indépendante (96 tests, 120 résultats et références validés) ; pas décimaux dans `is_complete()` | #2 |
+| 2026-12-03 | Ange | `is_complete()` : refus des pas non entiers ; 2 tests ajoutés (98 au total) | #2 |
 
 Usage de l'IA : un assistant d'IA (Claude, Anthropic) a été utilisé pour la planification, l'écriture et la revue de code, l'explication des concepts et l'aide à la rédaction. C'est déclaré dans le rapport.

@@ -90,6 +90,8 @@ def is_complete(path: Path, total_steps: int, eval_interval: int | None = None) 
             values = {c: float(row[c]) for c in CSV_COLUMNS}        # ValueError si non numérique
             if any(not math.isfinite(values[c]) for c in REQUIRED_FINITE):
                 return False
+            if not values["step"].is_integer():   # 5000.7 ne doit pas être tronqué en 5000
+                return False
             steps.append(int(values["step"]))
         if any(b <= a for a, b in zip(steps, steps[1:])) or steps[-1] != total_steps:
             return False

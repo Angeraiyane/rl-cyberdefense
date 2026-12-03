@@ -73,6 +73,8 @@ def test_is_complete_accepts_a_valid_csv(tmp_path):
     (GOOD_HEADER, [_good_rows()[0], _good_rows()[2], _good_rows()[3]], "point d'évaluation manquant"),
     (GOOD_HEADER, [_good_rows()[1], _good_rows()[0], _good_rows()[2], _good_rows()[3]], "pas non croissants"),
     (GOOD_HEADER, _good_rows()[:2] + ["15,-10.5,3.2\n"], "ligne tronquée"),
+    (GOOD_HEADER, _good_rows()[:-1] + ["20.4,-10.5,3.2,1.0,-12.0,0.05,0.1\n"], "pas décimal tronqué en 20"),
+    (GOOD_HEADER, ["5.5,-10.5,3.2,1.0,-12.0,0.05,0.1\n"] + _good_rows()[1:], "pas décimal en cours de route"),
     (GOOD_HEADER, [], "aucune ligne"),
     ("", [], "fichier vide"),
 ])

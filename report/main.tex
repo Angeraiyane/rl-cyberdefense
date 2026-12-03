@@ -245,7 +245,7 @@ w_i = \frac{\left(N \cdot P(i)\right)^{-\beta}}{\max_j w_j},
 avec $\beta$ croissant linéairement de 0,4 à 1. Les nouvelles transitions reçoivent la priorité maximale observée.
 
 \section{Vérification des composants}
-Chaque composant a été vérifié séparément par des tests automatiques, exécutés à chaque pull request (96 dans la version finale du dépôt, dont ceux de l'analyse statistique et du script de campagne), dont : la cible vaut exactement $r$ en fin réelle et $r + \gamma \max Q(s')$ en troncature ; Double DQN évalue bien l'action choisie par le réseau en ligne, et non le maximum du réseau cible ; la recombinaison Dueling est exacte sur un exemple calculé à la main ; sur 100\,000 tirages, les fréquences de PER suivent les priorités ; les poids d'importance suivent la formule.
+Chaque composant a été vérifié séparément par des tests automatiques, exécutés à chaque pull request (près d'une centaine dans la version finale du dépôt, dont ceux de l'analyse statistique et du script de campagne), dont : la cible vaut exactement $r$ en fin réelle et $r + \gamma \max Q(s')$ en troncature ; Double DQN évalue bien l'action choisie par le réseau en ligne, et non le maximum du réseau cible ; la recombinaison Dueling est exacte sur un exemple calculé à la main ; sur 100\,000 tirages, les fréquences de PER suivent les priorités ; les poids d'importance suivent la formule.
 
 % =====================================================================
 \chapter{Protocole expérimental}
