@@ -12,3 +12,5 @@ Thumbs.db
 # Fichiers lourds produits localement (les CSV de results/raw/ SONT versionnés)
 *.pt
 checkpoints/
+results/smoke/
+*.csv.part
