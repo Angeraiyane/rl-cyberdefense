@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 spec = importlib.util.spec_from_file_location(
     "analyze", Path(__file__).resolve().parents[1] / "scripts" / "analyze.py")
@@ -87,3 +88,43 @@ def test_seed_effect_diagnostic():
     assert an.seed_effect_diagnostic(shared)["F_seed"] > 100
     assert an.seed_effect_diagnostic(shared)["mean_corr"] > 0.9
     assert an.seed_effect_diagnostic(indep)["F_seed"] < 5
+
+
+# ------------------------------------------------ association explicite par graine
+def _runs(pairs):
+    return [{"seed": s, "final": v} for s, v in pairs]
+
+
+def test_pair_by_seed_matches_seeds_not_positions():
+    # Même graines, mais dans un ORDRE différent : chaque valeur doit rester avec sa graine.
+    a = _runs([(0, 10.0), (1, 20.0), (2, 30.0)])
+    b = _runs([(2, 33.0), (0, 11.0), (1, 22.0)])
+    pa, pb, seeds = an.pair_by_seed(a, b)
+    assert seeds == [0, 1, 2]
+    assert pa.tolist() == [10.0, 20.0, 30.0] and pb.tolist() == [11.0, 22.0, 33.0]
+
+
+def test_pair_by_seed_with_different_seed_sets_keeps_only_common_seeds():
+    a = _runs([(0, 1.0), (1, 2.0), (2, 3.0), (5, 9.0)])
+    b = _runs([(1, 20.0), (2, 30.0), (3, 40.0)])
+    pa, pb, seeds = an.pair_by_seed(a, b)
+    assert seeds == [1, 2]
+    assert pa.tolist() == [2.0, 3.0] and pb.tolist() == [20.0, 30.0]
+
+
+def test_pair_by_seed_refuses_impossible_pairing():
+    with pytest.raises(ValueError):
+        an.pair_by_seed(_runs([(0, 1.0)]), _runs([(1, 1.0)]))             # aucune graine commune
+    with pytest.raises(ValueError):
+        an.pair_by_seed(_runs([(0, 1.0), (0, 2.0)]), _runs([(0, 1.0)]))   # graine en double
+
+
+def test_pair_cells_by_seed_uses_seeds_common_to_all_configurations():
+    groups = {"A": _runs([(0, 1.0), (1, 2.0), (2, 3.0)]),
+              "B": _runs([(2, 30.0), (1, 20.0)]),
+              "C": _runs([(1, 200.0), (2, 300.0), (7, 0.0)])}
+    cells, seeds = an.pair_cells_by_seed(groups)
+    assert seeds == [1, 2]
+    assert cells["A"].tolist() == [2.0, 3.0]
+    assert cells["B"].tolist() == [20.0, 30.0]
+    assert cells["C"].tolist() == [200.0, 300.0]

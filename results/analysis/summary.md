@@ -65,7 +65,7 @@
 
 ## Analyse de sensibilité appariée par graine
 
-Effet graine : corrélation moyenne entre configurations 0,03 (min −0,57, max 0,65) ; F(graine) = 0,84 (ddl 9, 63).
+Effet graine : corrélation moyenne entre configurations 0,03 (min −0,57, max 0,65) ; F(graine) = 0,84 (ddl 9, 63). Aucun effet graine détectable avec ces graines ; cela ne prouve pas son absence.
 
 | Terme | Effet | IC 95 % apparié |
 | --- | --- | --- |

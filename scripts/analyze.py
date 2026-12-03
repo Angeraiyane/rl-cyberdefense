@@ -152,6 +152,47 @@ def holm(pvals: list[float]) -> list[float]:
     return adj.tolist()
 
 
+def pair_by_seed(runs_a: list[dict], runs_b: list[dict]):
+    """Associe explicitement les entraînements de deux configurations PAR GRAINE.
+
+    Renvoie (a, b, graines) : a[i] et b[i] viennent de la même graine graines[i].
+    Si les deux ensembles de graines diffèrent, seules les graines communes sont gardées
+    (avec un avertissement) ; s'il n'y en a aucune, l'appariement est impossible (ValueError).
+    Une graine présente deux fois dans une même configuration est une erreur (ValueError).
+    """
+    def by_seed(runs):
+        d = {}
+        for r in runs:
+            if r["seed"] in d:
+                raise ValueError(f"Graine {r['seed']} en double dans une configuration")
+            d[r["seed"]] = r["final"]
+        return d
+    da, db = by_seed(runs_a), by_seed(runs_b)
+    common = sorted(set(da) & set(db))
+    if not common:
+        raise ValueError("Aucune graine commune : appariement impossible")
+    if set(da) != set(db):
+        print(f"Avertissement : graines différentes ({sorted(da)} / {sorted(db)}), "
+              f"appariement sur les {len(common)} graines communes.")
+    return (np.array([da[k] for k in common]), np.array([db[k] for k in common]), common)
+
+
+def pair_cells_by_seed(group_runs: dict):
+    """Version à plusieurs configurations : {clé: liste d'entraînements} -> ({clé: tableau}, graines),
+    tous les tableaux étant indexés par les MÊMES graines (celles communes à toutes les configurations)."""
+    seed_sets = [{r["seed"] for r in rs} for rs in group_runs.values()]
+    common = sorted(set.intersection(*seed_sets))
+    if not common:
+        raise ValueError("Aucune graine commune à toutes les configurations")
+    if any(ss != set(common) for ss in seed_sets):
+        print(f"Avertissement : ensembles de graines différents, appariement sur {common}.")
+    out = {}
+    for key, rs in group_runs.items():
+        d = {r["seed"]: r["final"] for r in rs}
+        out[key] = np.array([d[k] for k in common])
+    return out, common
+
+
 def paired_bootstrap_diff(a, b, rng, n_boot: int = N_BOOT):
     """IC de la moyenne des différences b − a, en tirant les MÊMES graines pour a et b."""
     d = np.asarray(b, float) - np.asarray(a, float)
@@ -202,7 +243,9 @@ def seed_effect_diagnostic(cells: dict) -> dict:
 
     Renvoie la corrélation moyenne (min, max) entre configurations à travers les graines, et le
     F d'une analyse de variance à deux facteurs sans répétition (configuration × graine).
-    Un F proche de 1 et des corrélations proches de 0 signifient que l'appariement n'apporte rien.
+    Un F proche de 1 et des corrélations proches de 0 indiquent qu'aucun effet graine n'est
+    DÉTECTABLE : avec peu de graines, cela ne prouve pas qu'il est absent, et l'appariement
+    peut rester utile. C'est un indice, pas une démonstration.
     """
     M = np.vstack([np.asarray(cells[c], float) for c in cells])   # configurations × graines
     k, n = M.shape
@@ -409,13 +452,15 @@ def main() -> None:
     cells = {(d, du, p): np.array([r["final"] for r in groups[(MAIN_FPR, d, du, p)]])
              for d, du, p in itertools.product((0, 1), repeat=3) if (MAIN_FPR, d, du, p) in groups}
     effects = factorial_effects(cells, rng) if len(cells) == 8 else []
-    seeds_aligned = len(cells) == 8 and len({tuple(r["seed"] for r in groups[(MAIN_FPR, *c)]) for c in cells}) == 1
-    if effects and seeds_aligned:
-        paired = factorial_effects_paired(cells, rng_paired)
+    diag = None
+    if effects:
+        # Appariement explicite : toutes les cellules indexées par les mêmes graines.
+        paired_cells, _ = pair_cells_by_seed({c: groups[(MAIN_FPR, *c)] for c in cells})
+        paired = factorial_effects_paired(paired_cells, rng_paired)
         for e in effects:
             e["ci_low_paired"], e["ci_high_paired"] = paired[e["term"]]
+        diag = seed_effect_diagnostic(paired_cells)
     write_csv(OUT / "effects.csv", effects)
-    diag = seed_effect_diagnostic(cells) if seeds_aligned else None
     if diag:
         write_csv(OUT / "seed_effect.csv", [diag])
 
@@ -430,11 +475,13 @@ def main() -> None:
             a, b = cells[(0, 0, 0)], cells[cfg]
             boot = (b[rng.integers(0, len(b), (N_BOOT, len(b)))].mean(1)
                     - a[rng.integers(0, len(a), (N_BOOT, len(a)))].mean(1))
-            plo, phi = paired_bootstrap_diff(a, b, rng_paired)
+            pa, pb, pseeds = pair_by_seed(groups[(MAIN_FPR, 0, 0, 0)], groups[(MAIN_FPR, *cfg)])
+            plo, phi = paired_bootstrap_diff(pa, pb, rng_paired)
             comps.append({"comparison": f"{name} − DQN de base", "diff": float(b.mean() - a.mean()),
                           "ci_low": float(np.quantile(boot, 0.025)), "ci_high": float(np.quantile(boot, 0.975)),
                           "p_perm": permutation_test(a, b, rng),
-                          "ci_low_paired": plo, "ci_high_paired": phi, "p_signflip": sign_flip_test(a, b)})
+                          "n_paired": len(pseeds), "ci_low_paired": plo, "ci_high_paired": phi,
+                          "p_signflip": sign_flip_test(pa, pb)})
         for c, adj in zip(comps, holm([c["p_perm"] for c in comps])):
             c["p_holm"] = adj
         for c, adj in zip(comps, holm([c["p_signflip"] for c in comps])):
@@ -466,11 +513,13 @@ def main() -> None:
             b = np.array([r["final"] for r in groups[(fpr, 1, 1, 1)]])
             boot = (b[rng.integers(0, len(b), (N_BOOT, len(b)))].mean(1)
                     - a[rng.integers(0, len(a), (N_BOOT, len(a)))].mean(1))
-            plo, phi = paired_bootstrap_diff(a, b, rng_paired)
+            pa, pb, pseeds = pair_by_seed(groups[(fpr, 0, 0, 0)], groups[(fpr, 1, 1, 1)])
+            plo, phi = paired_bootstrap_diff(pa, pb, rng_paired)
             var_diff.append({"fpr": fpr, "diff_full_minus_base": float(b.mean() - a.mean()),
                              "ci_low": float(np.quantile(boot, 0.025)), "ci_high": float(np.quantile(boot, 0.975)),
                              "p_perm": permutation_test(a, b, rng),
-                             "ci_low_paired": plo, "ci_high_paired": phi, "p_signflip": sign_flip_test(a, b)})
+                             "n_paired": len(pseeds), "ci_low_paired": plo, "ci_high_paired": phi,
+                             "p_signflip": sign_flip_test(pa, pb)})
     for v, adj in zip(var_diff, holm([v["p_perm"] for v in var_diff])):
         v["p_holm"] = adj
     for v, adj in zip(var_diff, holm([v["p_signflip"] for v in var_diff])):
@@ -513,7 +562,8 @@ def main() -> None:
     if diag:
         lines += [f"Effet graine : corrélation moyenne entre configurations {fmt(diag['mean_corr'])} "
                   f"(min {fmt(diag['min_corr'])}, max {fmt(diag['max_corr'])}) ; "
-                  f"F(graine) = {fmt(diag['F_seed'])} (ddl {diag['df']}).", ""]
+                  f"F(graine) = {fmt(diag['F_seed'])} (ddl {diag['df']}). Aucun effet graine détectable "
+                  f"avec ces graines ; cela ne prouve pas son absence.", ""]
     if effects and "ci_low_paired" in effects[0]:
         lines += ["| Terme | Effet | IC 95 % apparié |", "| --- | --- | --- |"]
         lines += [f"| {e['term']} | {fmt(e['effect'])} | [{fmt(e['ci_low_paired'])} ; {fmt(e['ci_high_paired'])}] |"
