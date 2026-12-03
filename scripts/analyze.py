@@ -8,7 +8,9 @@ Lit results/raw/*.csv (un fichier par entraînement) et results/raw/baselines.cs
     results/analysis/summary.md              résumé lisible de tout ce qui précède
     results/figures/fig_*.png                figures du rapport
 
-Analyse principale (annoncée dans la note de cadrage) : échantillons traités comme indépendants.
+Analyse principale : échantillons traités comme indépendants. La note de cadrage (docs/) annonçait
+le bootstrap sur les graines, les tests de permutation et la correction de Holm, sans préciser
+apparié ou non apparié ; cette version indépendante était codée avant de voir les résultats.
 Analyse de sensibilité (ajoutée après relecture) : les mêmes graines 0 à 9 servent à toutes les
 configurations, on refait donc les comparaisons en APPARIANT par graine (bootstrap apparié, test
 exact par inversion de signe) et on mesure si la graine crée réellement une ressemblance entre
@@ -152,6 +154,17 @@ def holm(pvals: list[float]) -> list[float]:
     return adj.tolist()
 
 
+def finals_by_seed(runs: list[dict]) -> dict:
+    """{graine: retour final} pour UNE configuration. Une graine en double est une erreur :
+    un dictionnaire l'écraserait en silence et fausserait l'appariement."""
+    d = {}
+    for r in runs:
+        if r["seed"] in d:
+            raise ValueError(f"Graine {r['seed']} en double dans une même configuration")
+        d[r["seed"]] = r["final"]
+    return d
+
+
 def pair_by_seed(runs_a: list[dict], runs_b: list[dict]):
     """Associe explicitement les entraînements de deux configurations PAR GRAINE.
 
@@ -160,14 +173,7 @@ def pair_by_seed(runs_a: list[dict], runs_b: list[dict]):
     (avec un avertissement) ; s'il n'y en a aucune, l'appariement est impossible (ValueError).
     Une graine présente deux fois dans une même configuration est une erreur (ValueError).
     """
-    def by_seed(runs):
-        d = {}
-        for r in runs:
-            if r["seed"] in d:
-                raise ValueError(f"Graine {r['seed']} en double dans une configuration")
-            d[r["seed"]] = r["final"]
-        return d
-    da, db = by_seed(runs_a), by_seed(runs_b)
+    da, db = finals_by_seed(runs_a), finals_by_seed(runs_b)
     common = sorted(set(da) & set(db))
     if not common:
         raise ValueError("Aucune graine commune : appariement impossible")
@@ -180,16 +186,14 @@ def pair_by_seed(runs_a: list[dict], runs_b: list[dict]):
 def pair_cells_by_seed(group_runs: dict):
     """Version à plusieurs configurations : {clé: liste d'entraînements} -> ({clé: tableau}, graines),
     tous les tableaux étant indexés par les MÊMES graines (celles communes à toutes les configurations)."""
-    seed_sets = [{r["seed"] for r in rs} for rs in group_runs.values()]
+    by_seed = {key: finals_by_seed(rs) for key, rs in group_runs.items()}   # lève si doublon
+    seed_sets = [set(d) for d in by_seed.values()]
     common = sorted(set.intersection(*seed_sets))
     if not common:
         raise ValueError("Aucune graine commune à toutes les configurations")
     if any(ss != set(common) for ss in seed_sets):
         print(f"Avertissement : ensembles de graines différents, appariement sur {common}.")
-    out = {}
-    for key, rs in group_runs.items():
-        d = {r["seed"]: r["final"] for r in rs}
-        out[key] = np.array([d[k] for k in common])
+    out = {key: np.array([d[k] for k in common]) for key, d in by_seed.items()}
     return out, common
 
 
@@ -433,7 +437,8 @@ def main() -> None:
     groups: dict = {}
     for r in runs:
         groups.setdefault((r["fpr"], r["double"], r["dueling"], r["per"]), []).append(r)
-    for rs in groups.values():          # rangés par graine : indispensable pour l'appariement
+    for key, rs in groups.items():      # rangés par graine : indispensable pour l'appariement
+        finals_by_seed(rs)              # refuse deux fichiers pour la même configuration et la même graine
         rs.sort(key=lambda r: r["seed"])
     final_rows = []
     for (fpr, d, du, p), rs in sorted(groups.items()):

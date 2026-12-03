@@ -128,3 +128,33 @@ def test_pair_cells_by_seed_uses_seeds_common_to_all_configurations():
     assert cells["A"].tolist() == [2.0, 3.0]
     assert cells["B"].tolist() == [20.0, 30.0]
     assert cells["C"].tolist() == [200.0, 300.0]
+
+
+def test_pair_cells_by_seed_refuses_duplicate_seeds():
+    # Une graine en double dans UNE configuration doit lever une erreur, et non être écrasée en silence.
+    groups = {"A": _runs([(0, 1.0), (1, 2.0)]),
+              "B": _runs([(0, 10.0), (1, 20.0), (1, 99.0)])}
+    with pytest.raises(ValueError):
+        an.pair_cells_by_seed(groups)
+
+
+def test_finals_by_seed():
+    assert an.finals_by_seed(_runs([(3, 1.5), (0, 2.5)])) == {3: 1.5, 0: 2.5}
+    with pytest.raises(ValueError):
+        an.finals_by_seed(_runs([(3, 1.5), (3, 2.5)]))
+
+
+def test_main_refuses_two_files_for_the_same_run(tmp_path, monkeypatch):
+    # « fpr0.1 » et « fpr0.10 » désignent la même configuration : deux fichiers pour la graine 0
+    # doivent arrêter l'analyse au lieu de compter cet entraînement deux fois.
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    for name in ("fpr0.1_d0_du0_p0_seed0.csv", "fpr0.10_d0_du0_p0_seed0.csv"):
+        (raw / name).write_text("step,eval_return_mean\n100000,-10\n", encoding="utf-8")
+    monkeypatch.setattr(an, "RAW", raw)
+    monkeypatch.setattr(an, "OUT", tmp_path / "analysis")
+    monkeypatch.setattr(an, "FIG", tmp_path / "figures")
+    monkeypatch.setattr(an.load_runs, "__defaults__", (raw,))
+    monkeypatch.setattr(an.load_baselines, "__defaults__", (raw / "baselines.csv",))
+    with pytest.raises(ValueError):
+        an.main()
