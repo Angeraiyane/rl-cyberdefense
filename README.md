@@ -6,6 +6,20 @@ Mini-projet du module *Apprentissage par renforcement*, réalisé par Ange Raïy
 
 > Cadre strictement défensif : aucun code d'attaque, aucun test sur un système réel. La propagation est une simple dynamique aléatoire sur un graphe.
 
+## Statut : terminé (décembre 2026)
+
+Campagne complète : 120 entraînements (8 configurations × 10 graines à FPR 0,10, plus la variation du taux de fausses alertes), analysés par bootstrap (IC 95 %) et tests de permutation avec correction de Holm. Détails : `results/analysis/summary.md` et le rapport (`report/main.tex`).
+
+**Résultats principaux (FPR 0,10)**
+
+- **Dueling** est l'amélioration la plus nette : effet de +15,25 points de récompense (IC 95 % [11,39 ; 19,01]).
+- **Double DQN** a un effet faible et incertain : +3,73 (IC 95 % [−0,16 ; 7,71]).
+- **Le replay priorisé (PER)** dégrade la performance dans ce cadre : −18,38 (IC 95 % [−22,13 ; −14,55]) ; l'interaction Dueling × PER est positive (+11,69).
+- **La combinaison complète** n'est pas significativement meilleure que le DQN de base (+1,38, p Holm = 0,61) et devient moins bonne quand les fausses alertes augmentent (FPR 0,25 : −7,72, p Holm = 0,011).
+- **L'heuristique « restaurer si alerte »** (−7,05) reste meilleure que toutes les politiques DQN apprises (la meilleure, Dueling : −13,99).
+
+![Effets du plan factoriel](results/figures/fig_effects.png)
+
 ## Installation
 
 Python 3.11 ou plus récent.
